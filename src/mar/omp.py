@@ -34,7 +34,6 @@ import yaml
 __all__ = [
     "OauthCredential",
     "OmpError",
-    "declared_provider_entry",
     "default_agent_dir",
     "list_credentials",
     "read_env_credentials",
@@ -46,7 +45,7 @@ __all__ = [
     "upsert_credential",
     "upsert_env_key",
     "write_hindsight_settings",
-    "write_model_declarations",
+    "write_provider_entry",
     "write_status_line",
     "write_status_line_extension",
 ]
@@ -385,94 +384,22 @@ def upsert_env_key(agent_dir: Path, var: str, key: str) -> None:
         raise OmpError(f"failed to write {env_path}: {exc}") from exc
 
 
-
-def declared_provider_entry(
-    provider_id: str,
-    base_url: str,
-    model_ids: list[str],
-    *,
-    api: str,
-    context_window: int,
-) -> dict[str, object]:
-    """Build one omp ``models.yml`` provider entry for a self-hosted endpoint.
-
-    omp's ``lm-studio`` route has no native metadata endpoint that a bare
-    llama.cpp server can answer, so discovery falls back to a 128k context
-    window. Declaring the served models here gives omp the verified window.
-    The entry is keyless (``auth: none``) and carries the endpoint literally,
-    matching the ``LM_STUDIO_BASE_URL`` env route MAR already writes.
-
-    Args:
-        provider_id: omp provider id, e.g. ``"lm-studio"``.
-        base_url: Endpoint URL, ``http://`` or ``https://``.
-        model_ids: Model ids served by the endpoint; duplicates are dropped.
-        api: omp API name for the route, e.g. ``"openai-completions"``.
-        context_window: Verified prompt window in tokens, positive.
-
-    Returns:
-        A mapping with ``api``, ``auth``, ``baseUrl``, and ``models`` keys,
-        where every model entry has ``id``, ``name``, text input, zero cost,
-        and ``contextWindow``.
-
-    Raises:
-        OmpError: If any argument is empty/malformed or no model id remains.
-    """
-    if not provider_id or not provider_id.strip():
-        raise OmpError("provider_id must be a non-empty string")
-    if not base_url.startswith(("http://", "https://")):
-        raise OmpError(f"base_url must start with http:// or https://: {base_url!r}")
-    if not api or not api.strip():
-        raise OmpError("api must be a non-empty string")
-    if context_window <= 0:
-        raise OmpError(f"context_window must be positive: {context_window!r}")
-    unique_ids: list[str] = []
-    for model_id in model_ids:
-        if model_id and model_id not in unique_ids:
-            unique_ids.append(model_id)
-    if not unique_ids:
-        raise OmpError("model_ids must contain at least one non-empty id")
-    return {
-        "api": api,
-        "auth": "none",
-        "baseUrl": base_url,
-        "models": [
-            {
-                "id": model_id,
-                "name": model_id,
-                "input": ["text"],
-                "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-                "contextWindow": context_window,
-            }
-            for model_id in unique_ids
-        ],
-    }
-
-
-def write_model_declarations(
+def write_provider_entry(
     agent_dir: Path,
     provider_id: str,
-    base_url: str,
-    model_ids: list[str],
-    *,
-    api: str,
-    context_window: int,
+    entry: dict[str, object],
 ) -> Path:
-    """Merge one declared endpoint into ``<agent_dir>/models.yml``.
+    """Replace one provider declaration in ``<agent_dir>/models.yml``.
 
-    Other providers and unrelated keys are preserved. Within this provider,
-    ``api``, ``auth``, and ``baseUrl`` are replaced with the given values;
-    models with matching ids get the given window, other models stay as they
-    are. An explicit ``providers.<id>`` entry replaces omp's built-in
-    discovery for that provider, so the declared list must name every model
-    MAR expects to use on the endpoint.
+    Other providers and unrelated keys are preserved. ``providers.<id>`` is
+    replaced as a whole because the entry comes from live endpoint metadata:
+    the declared list is authoritative for that endpoint.
 
     Args:
         agent_dir: omp agent directory holding (or receiving) ``models.yml``.
-        provider_id: omp provider id, e.g. ``"lm-studio"``.
-        base_url: Endpoint URL written as ``baseUrl``.
-        model_ids: Model ids to declare; duplicates are dropped.
-        api: omp API name for the route, e.g. ``"openai-completions"``.
-        context_window: Verified prompt window in tokens, positive.
+        provider_id: omp provider id, e.g. ``"localai-strata"``.
+        entry: Provider mapping with ``api``, ``auth``, ``baseUrl``, and a
+            non-empty ``models`` list of mappings with string ids.
 
     Returns:
         The written ``models.yml`` path.
@@ -481,13 +408,24 @@ def write_model_declarations(
         OmpError: If an argument is invalid, the existing file is not a YAML
             mapping with a mapping ``providers`` section, or the write fails.
     """
-    incoming = declared_provider_entry(
-        provider_id,
-        base_url,
-        model_ids,
-        api=api,
-        context_window=context_window,
-    )
+    if not provider_id or not provider_id.strip():
+        raise OmpError("provider_id must be a non-empty string")
+    if not isinstance(entry, dict):
+        raise OmpError(f"provider {provider_id!r} entry must be a mapping")
+    for key in ("api", "auth", "baseUrl"):
+        if not isinstance(entry.get(key), str) or not entry[key]:
+            raise OmpError(f"provider {provider_id!r} entry needs a non-empty {key!r}")
+    if not entry["baseUrl"].startswith(("http://", "https://")):
+        raise OmpError(
+            f"provider {provider_id!r} baseUrl must start with http:// or https://"
+        )
+    models = entry.get("models")
+    if not isinstance(models, list) or not models:
+        raise OmpError(f"provider {provider_id!r} entry needs at least one model")
+    for model in models:
+        if not isinstance(model, dict) or not isinstance(model.get("id"), str):
+            raise OmpError(f"provider {provider_id!r} has a model without a string id")
+
     agent_dir = Path(agent_dir)
     models_path = agent_dir / "models.yml"
     document: dict[str, object] = {}
@@ -505,30 +443,7 @@ def write_model_declarations(
     providers_map = document.setdefault("providers", {})
     if not isinstance(providers_map, dict):
         raise OmpError(f"{models_path} has a non-mapping providers entry")
-    existing = providers_map.get(provider_id, {})
-    if not isinstance(existing, dict):
-        raise OmpError(f"{models_path} has a non-mapping providers.{provider_id} entry")
-    existing["api"] = incoming["api"]
-    existing["auth"] = incoming["auth"]
-    existing["baseUrl"] = incoming["baseUrl"]
-    models = existing.get("models", [])
-    if not isinstance(models, list):
-        raise OmpError(f"{models_path} has a non-list providers.{provider_id}.models entry")
-    by_id: dict[str, dict[str, object]] = {}
-    for model in models:
-        if not isinstance(model, dict) or not isinstance(model.get("id"), str):
-            raise OmpError(
-                f"{models_path} has a model without a string id under providers.{provider_id}"
-            )
-        by_id[model["id"]] = model
-    for declared in incoming["models"]:
-        model_id = declared["id"]
-        if model_id in by_id:
-            by_id[model_id]["contextWindow"] = declared["contextWindow"]
-        else:
-            models.append(declared)
-    existing["models"] = models
-    providers_map[provider_id] = existing
+    providers_map[provider_id] = entry
     agent_dir.mkdir(parents=True, exist_ok=True)
     try:
         models_path.write_text(

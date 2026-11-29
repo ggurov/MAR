@@ -307,8 +307,11 @@ the original problem statement: [problem_statement.txt](problem_statement.txt).
 
 ## Status
 
-Done: registry, catalog (11 providers, roster-verified), omp adapter,
-limits (OpenRouter credits + Gemini key-check), bootstrap prompt,
-omp-sync, OAuth pull, export pastable with role-setting, global install.
+Done: registry, catalog (15 providers, roster-verified; three keyless
+LOCALAI LAN endpoints declared into omp's `models.yml` from live
+`/v1/models` discovery), omp adapter, limits (OpenRouter credits, Gemini
+key-check, commandcode/Cline/OpenCode windows, LOCALAI probes), bootstrap
+prompt, omp-sync, OAuth pull, export pastable with role-setting, global
+install.
 Planned: per-provider OAuth add-flows (M7), deeper limit fetchers (M8),
 `mar doctor` (M9).

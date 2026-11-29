@@ -16,7 +16,18 @@ from pathlib import Path
 
 import yaml
 
-from mar import __version__, bootstrap, limits, omp, providers, registry, store, tokenpool, vault
+from mar import (
+    __version__,
+    bootstrap,
+    limits,
+    localai,
+    omp,
+    providers,
+    registry,
+    store,
+    tokenpool,
+    vault,
+)
 
 PROVIDER_IDS = providers.ids()
 
@@ -550,8 +561,6 @@ def _cmd_export(args: argparse.Namespace) -> int:
         provider_id, label = spec.split("=", 1)
         reg.select_account(provider_id, label)
     pairs: list[tuple[str, str]] = []
-    # Endpoint vars are addresses, not secrets: they stay readable under --redact.
-    url_vars: set[str] = set()
     skipped: list[str] = []
     account_notes: list[str] = []
     oauth_used = False
@@ -568,22 +577,13 @@ def _cmd_export(args: argparse.Namespace) -> int:
         except KeyError:
             skipped.append(f"skipped {sub.provider}: unknown provider (not in catalog)")
             continue
-        if provider.base_url and provider.omp_base_url_env_var:
-            pairs.append((provider.omp_base_url_env_var, provider.base_url))
-            url_vars.add(provider.omp_base_url_env_var)
-            if provider.omp_models_api and provider.context_window and sub.models:
-                entry = omp.declared_provider_entry(
-                    provider.omp_provider_id,
-                    provider.base_url,
-                    list(sub.models),
-                    api=provider.omp_models_api,
-                    context_window=provider.context_window,
+        if provider.base_url and provider.omp_models_api:
+            try:
+                declared[provider.omp_provider_id] = localai.declare(
+                    sub.provider, provider.base_url
                 )
-                merged = declared.get(provider.omp_provider_id)
-                if merged is None:
-                    declared[provider.omp_provider_id] = entry
-                else:
-                    merged["models"].extend(entry["models"])
+            except localai.LocalAIError as exc:
+                skipped.append(f"skipped {sub.provider}: {exc}")
         if sub.auth_method == "none":
             if not provider.base_url:
                 skipped.append(
@@ -617,24 +617,17 @@ def _cmd_export(args: argparse.Namespace) -> int:
             )
             continue
         pairs.append((provider.export_env_var, registry.effective_key(sub)))
-    if not pairs:
+    if not pairs and not declared:
         return _err("nothing to export: no active subscriptions with exportable api keys")
     redact = getattr(args, "redact", False)
     lines = [
-        f"{var}={(key if var in url_vars else registry.mask(key)) if redact else key}"
+        f"{var}={registry.mask(key) if redact else key}"
         for var, key in pairs
     ]
     notes = [
         f"exported {len(pairs)} line(s) ({args.shell}); then run: omp usage / omp --yolo"
     ]
     notes.extend(account_notes)
-    endpoints = [var for var, _ in pairs if var in url_vars]
-    if endpoints:
-        notes.append(
-            "self-hosted endpoint(s) exported: "
-            + ", ".join(endpoints)
-            + " (omp discovers the model from that server)"
-        )
     if redact:
         notes.append("REDACTED: key values are masked — preview only, NOT appliable")
     if oauth_used:
@@ -670,21 +663,16 @@ def _cmd_export(args: argparse.Namespace) -> int:
         except tokenpool.TokenpoolError as exc:
             notes.append(f"tokenpool provider not declared: {exc}")
 
-    # Pass through non-credential env lines from the local agent .env (e.g.
-    # LM_STUDIO_BASE_URL for a LAN LM Studio). Provider credential and
-    # endpoint vars are excluded — the registry/catalog is authoritative for
-    # those and stale local copies must not leak or shadow rotated values.
+    # Pass through non-credential env lines from the local agent .env.
+    # Provider credential vars are excluded — the registry/catalog is
+    # authoritative for those and stale local copies must not leak or
+    # shadow rotated values.
     # Policy env vars ship statically below and are also skipped to avoid
     # duplicates.
     provider_env_vars = {
         var
         for p in providers.CATALOG
-        for var in (
-            p.omp_env_var,
-            p.export_env_var,
-            p.export_oauth_env_var,
-            p.omp_base_url_env_var,
-        )
+        for var in (p.omp_env_var, p.export_env_var, p.export_oauth_env_var)
         if var
     } | {"PI_STRICT_EDIT_MODE"}
     source_agent_dir = Path(args.agent_dir) if args.agent_dir else omp.default_agent_dir()
@@ -729,13 +717,18 @@ def _cmd_export(args: argparse.Namespace) -> int:
                 int(model["contextWindow"])
                 for entry in declared.values()
                 for model in entry["models"]
+                if "contextWindow" in model
             }
+        )
+        window_note = (
+            " with contextWindow(s) " + ", ".join(str(w) for w in windows)
+            if windows
+            else ""
         )
         notes.append(
             "models.yml declares "
             + ", ".join(sorted(declared))
-            + " with contextWindow(s) "
-            + ", ".join(str(window) for window in windows)
+            + window_note
             + " (MAR-owned: export replaces the file, omp-sync merges)"
         )
 

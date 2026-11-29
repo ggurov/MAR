@@ -5,9 +5,9 @@ Dispatch is driven by the provider catalog's ``limits_kind``:
 - ``"api"`` -> :func:`fetch` calls the provider's documented usage endpoint
   and parses it into a :class:`LimitSnapshot` (``source="api"``). Shipped
   fetchers: OpenRouter ``GET https://openrouter.ai/api/v1/credits``, Gemini's
-  models list (key liveness), and every keyless self-hosted llama.cpp
-  engine's own ``{base_url}/models`` list (``strata``, ``qwen``) — LAN
-  endpoints, not web pages.
+  models list (key liveness), and every keyless LOCALAI endpoint's own
+  ``{base_url}/models`` list (``localai-deepseek``, ``localai-qwen``,
+  ``localai-strata``) — LAN endpoints, not web pages.
 - ``"manual"`` -> :func:`manual_hint` returns the provider's catalog
   ``limits_url`` plus a one-line instruction; MAR never pretends to fetch
   what it cannot. Self-hosted entries name their probe command instead.

@@ -71,14 +71,15 @@ def test_supported_lists_api_kind_ids_in_catalog_order():
         "openrouter",
         "gemini",
         "commandcode",
-        "strata",
-        "qwen",
+        "localai-deepseek",
+        "localai-qwen",
+        "localai-strata",
     ]
     assert supported() == [p.id for p in CATALOG if p.limits_kind == "api"]
 
-STRATA_URL = "http://deepseek.nj02.gurov.us/v1"
-STRATA_MODEL = "deepseek-v4.1-flash-1017-xq-v4"
-QWEN_URL = "http://qwen2.nj02.gurov.us/v1"
+STRATA_URL = "http://strata.nj02.gurov.us/v1"
+STRATA_MODEL = "qwen35-9b-coder"
+QWEN_URL = "http://qwen.nj02.gurov.us/v1"
 QWEN_MODEL = "qwen3.8-flash-next-abliterated-iq3_s"
 
 
@@ -95,36 +96,36 @@ def _local_model(model_id: str, ctx: int = 1048576) -> dict:
     }
 
 
-# ------------------------------------------------------ strata (local engine)
+# -------------------------------------------------- localai (LAN engines)
 
 
-def test_fetch_strata_probes_the_catalog_endpoint_without_a_key(monkeypatch):
+def test_fetch_localai_probes_the_catalog_endpoint_without_a_key(monkeypatch):
     captured = {}
 
     def fake_open(request, timeout):
         captured["url"] = request.full_url
         captured["auth"] = request.get_header("Authorization")
         captured["timeout"] = timeout
-        return FakeResponse(json.dumps({"data": [_local_model(STRATA_MODEL)]}).encode())
+        return FakeResponse(json.dumps({"data": [_local_model(QWEN_MODEL)]}).encode())
 
     monkeypatch.setattr(limits, "_open", fake_open)
-    snapshot = fetch("strata", "", timeout=4.0)
+    snapshot = fetch("localai-deepseek", "", timeout=4.0)
 
-    assert captured["url"] == f"{STRATA_URL}/models"
+    assert captured["url"] == "http://deepseek.nj02.gurov.us/v1/models"
     assert captured["auth"] is None
     assert captured["timeout"] == 4.0
-    assert snapshot.provider == "strata"
+    assert snapshot.provider == "localai-deepseek"
     assert snapshot.source == "api"
     assert snapshot.items == ()
-    assert snapshot.note == f"up: 1 model \u00b7 {STRATA_MODEL} \u00b7 1048576 ctx \u00b7 text"
+    assert snapshot.note == f"up: 1 model \u00b7 {QWEN_MODEL} \u00b7 1048576 ctx \u00b7 text"
 
 
-def test_fetch_strata_counts_every_served_model(monkeypatch):
+def test_fetch_localai_counts_every_served_model(monkeypatch):
     payload = {
         "data": [_local_model(STRATA_MODEL), _local_model("second-model", ctx=8192)]
     }
     monkeypatch.setattr(limits, "_open", _payload(payload))
-    assert fetch("strata", "").note.startswith("up: 2 models \u00b7 ")
+    assert fetch("localai-strata", "").note.startswith("up: 2 models \u00b7 ")
 
 
 def test_fetch_qwen_probes_its_own_endpoint(monkeypatch):
@@ -137,36 +138,36 @@ def test_fetch_qwen_probes_its_own_endpoint(monkeypatch):
         )
 
     monkeypatch.setattr(limits, "_open", fake_open)
-    snapshot = fetch("qwen", "")
+    snapshot = fetch("localai-qwen", "")
 
     assert captured["url"] == f"{QWEN_URL}/models"
-    assert snapshot.provider == "qwen"
+    assert snapshot.provider == "localai-qwen"
     assert snapshot.source == "api"
     assert snapshot.note == f"up: 1 model \u00b7 {QWEN_MODEL} \u00b7 1048576 ctx \u00b7 text"
 
 
-STRATA_ERROR_CASES = [
+LOCALAI_ERROR_CASES = [
     pytest.param({"object": "list"}, "missing the 'data' list", id="missing-data"),
     pytest.param({"data": []}, "no loaded model", id="empty-data"),
     pytest.param({"data": [{"object": "model"}]}, "no loaded model", id="entry-without-id"),
 ]
 
 
-@pytest.mark.parametrize(("payload", "expected"), STRATA_ERROR_CASES)
-def test_fetch_strata_error_paths(monkeypatch, payload, expected):
+@pytest.mark.parametrize(("payload", "expected"), LOCALAI_ERROR_CASES)
+def test_fetch_localai_error_paths(monkeypatch, payload, expected):
     monkeypatch.setattr(limits, "_open", _payload(payload))
     with pytest.raises(LimitError) as excinfo:
-        fetch("strata", "")
+        fetch("localai-strata", "")
     assert expected in str(excinfo.value)
 
 
-def test_fetch_strata_http_error_names_the_endpoint(monkeypatch):
+def test_fetch_localai_http_error_names_the_endpoint(monkeypatch):
     monkeypatch.setattr(
         limits, "_open", raises_open(urllib.error.URLError("connection refused"))
     )
     with pytest.raises(LimitError) as excinfo:
-        fetch("strata", "")
-    assert "strata models API" in str(excinfo.value)
+        fetch("localai-strata", "")
+    assert "localai-strata models API" in str(excinfo.value)
     assert "connection refused" in str(excinfo.value)
 
 # ---------------------------------------------------------------- gemini fetcher()
@@ -235,11 +236,11 @@ def test_manual_hint_is_two_lines_with_url_then_instruction(provider):
 
 
 def test_manual_hint_for_self_hosted_entry_points_at_its_endpoint():
-    hint = manual_hint("strata")
+    hint = manual_hint("localai-strata")
     lines = hint.splitlines()
     assert len(lines) == 2
     assert lines[0] == STRATA_URL
-    assert "mar limits strata" in lines[1]
+    assert "mar limits localai-strata" in lines[1]
 
 
 def test_manual_hint_openrouter_carries_catalog_page_url():

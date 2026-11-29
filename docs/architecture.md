@@ -181,13 +181,12 @@ The extension is rewritten on every sync/export, so it is MAR-owned.
 
 ## Provider catalog
 
-Fourteen entries (see docs/providers.md for the data + verification status).
+Fifteen entries (see docs/providers.md for the data + verification status).
 Fields:
 
 `id, display, auth_methods, key_url, limits_url, signup_url, omp_provider_id,
 omp_env_var, export_env_var, export_oauth_env_var, default_model,
-limits_kind, verified, notes, omp_base_url_env_var, base_url,
-context_window, omp_models_api`
+limits_kind, verified, notes, base_url, omp_models_api`
 
 - `limits_kind` ∈ {`api`, `manual`} — drives limits.py dispatch.
 - `omp_provider_id` is what MAR writes into `agent.db.provider`. Only ids
@@ -196,48 +195,46 @@ context_window, omp_models_api`
 - `validate()` returns a list of problem strings; tests assert it is empty for
   the shipped catalog.
 
-**verified 2026-10-31, endpoint moved 2026-11-07** — self-hosted engine
-route. `strata` is a keyless llama.cpp server on the LAN
-(`http://deepseek.nj02.gurov.us/v1`; the previous
-`http://192.168.1.203:8080/v1` is gone). omp discovers that engine
-implicitly as provider id `llama.cpp`, reading the endpoint from
-`LLAMA_CPP_BASE_URL` (agent `.env` works; verified live) and speaking the
-Responses API (`POST /v1/responses` answers; the server also serves `POST
-/v1/chat/completions`, `GET /v1/models`, `GET /health`; tool calls complete
-end to end). MAR therefore stores a subscription with `auth_method="none"`,
-writes no credential, and puts `LLAMA_CPP_BASE_URL=<base_url>` in `.env` on
-sync/export. The omp model reference is `llama.cpp/<model id>`
-(`deepseek-v4.1-flash-1017-xq-v4`); omp's discovery fills context window
-(`meta.n_ctx` = 1048576) and input modalities from the server, and `mar
-limits strata` probes `{base_url}/models` (a LAN endpoint, not a web page —
-the fetchers that talk plain `http://` by design).
+**verified 2026-11-18/21** — LOCALAI self-hosted route. The catalog carries
+three keyless LAN endpoints (catalog id = omp provider id):
 
-A second keyless server (`qwen`, `http://qwen2.nj02.gurov.us/v1`, verified
-2026-11-02, hostname updated 2026-11-07) uses omp's other built-in local
-route: provider id `lm-studio` with `LM_STUDIO_BASE_URL`, model ref
-`lm-studio/<model id>`. omp supports one endpoint per built-in local
-provider, so each LAN engine needs its own route; both use the same generic
-`{base_url}/models` limits probe.
+- `localai-deepseek` — `http://deepseek.nj02.gurov.us/v1` (llama.cpp)
+- `localai-qwen` — `http://qwen.nj02.gurov.us/v1` (llama.cpp)
+- `localai-strata` — `http://strata.nj02.gurov.us/v1` (llama-swap)
 
-**verified** — omp's `llama.cpp` discovery reads `meta.n_ctx` from
-`GET /v1/models`, but its `lm-studio` discovery only understands LM Studio's
-native `/api/v0/models`; a bare llama.cpp server leaves it on the fallback
-128k window (observed live 2026-11-08). Since an explicit
-`providers.<id>` entry in `<agent_dir>/models.yml` replaces built-in
-discovery, MAR declares every model from the subscription there with the
-catalog's verified `context_window` (1048576 for qwen) under
-`omp_models_api` (`openai-completions`), plus `auth: none` and `baseUrl`.
-`bootstrap.sync` merges that entry into an existing `models.yml`
-(other providers untouched); `mar export` emits the whole file for a fresh
-machine. `strata` keeps built-in discovery (`omp_models_api` empty) because
-it already reports the right window.
+omp's built-in `llama.cpp` / `lm-studio` routes are NOT used: each install
+has one slot per built-in local provider, they read their endpoint from
+env vars MAR no longer manages, and their discovery cannot read a bare
+llama.cpp model list. Instead MAR writes an explicit
+`providers.<id>` entry into `<agent_dir>/models.yml` with `api:
+openai-completions`, `auth: none`, the literal `baseUrl`, and the models
+discovered live from `GET {base_url}/models`:
+
+- `localai.py` does the discovery (stdlib urllib, 8 s timeout; module-level
+  `_open` is monkeypatched in tests). Per-model context comes from
+  `meta.n_ctx` / `context_length` / `context_window`; `localai-strata`
+  additionally reads llama-swap's `GET /api/models` for windows that the
+  OpenAI-compatible list omits.
+- Model display names carry the endpoint host, because `deepseek.nj02` and
+  `qwen.nj02` serve the same model id and must stay distinguishable in
+  omp's picker (`localai-deepseek/<id>` vs `localai-qwen/<id>`).
+- `bootstrap.sync` replaces that provider entry in `models.yml` (other
+  providers untouched); `mar export` emits the whole file for a fresh
+  machine, for BOTH shells — `/config.sh` and `/config.ps1` render the same
+  `mar export` call, so Windows and Linux get identical datasources.
+- An unreachable endpoint (e.g. an offline `localai-strata`) is a
+  per-provider skip in `export` / `omp-sync`; the remaining providers still
+  export.
+- `mar limits <id>` probes `{base_url}/models` (a LAN endpoint, not a web
+  page — the fetchers that talk plain `http://` by design), and `mar serve`
+  links the endpoint plus that probe's state.
 
 ## Limits
 
 - `limits_kind == "api"` → real fetcher. Shipped: OpenRouter
   `GET https://openrouter.ai/api/v1/credits` with `Authorization: Bearer <key>`
-  (documented public API), Gemini's models list (key liveness), and the
-  self-hosted `strata` engine's `GET {base_url}/models` (loaded model, context
+  (documented public API), Gemini's models list (key liveness), and every
+  keyless LOCALAI endpoint's `GET {base_url}/models` (loaded model, context
   window, input modalities). Tests mock HTTP (monkeypatched
   `urllib.request.urlopen`); no unit test hits the network.
 - `limits_kind == "manual"` → `manual_hint()` returns provider's `limits_url`
@@ -252,8 +249,8 @@ it already reports the right window.
 session. It must:
 
 - list every active subscription with provider id + default model (no keys);
-  a self-hosted entry also carries `endpoint: <base_url>` and the omp model
-  reference (`llama.cpp/<model id>`), so the line is copy-pasteable,
+  a LOCALAI entry also carries `endpoint: <base_url>` and the omp model
+  reference (`localai-<host>/<model id>`), so the line is copy-pasteable,
 - instruct omp to run `mar omp-sync` (keys reach omp through MAR, not the
   prompt),
 - append the contents of `~/.mar/prompt.md` (custom follow-up) when present,
