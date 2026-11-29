@@ -8,11 +8,10 @@ Owns the bridge between MAR's registry and a fresh omp install. Two jobs:
   custom ``~/.mar/prompt.md`` text.
 - ``sync`` pushes one api_key credential per active, verified subscription
   (the selected alternate account's key when one is selected) into omp's
-  ``agent.db``, applies model roles to ``config.yml``, and
-  declares self-hosted endpoints' models (with their real context window)
-  in ``models.yml``. MAR never writes a guessed omp provider id: entries
-  with an empty omp id or ``verified=False`` are skipped and reported
-  instead.
+  ``agent.db``, applies model roles to ``config.yml``, and declares every
+  keyless LOCALAI endpoint's models (discovered from its ``/v1/models``) in
+  ``models.yml``. MAR never writes a guessed omp provider id: entries with an
+  empty omp id or ``verified=False`` are skipped and reported instead.
 
 A registry provider id that is absent from the catalog is never fatal: the
 prompt labels it ``(unverified provider)`` and sync reports it as skipped.
@@ -23,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from mar import omp, providers, registry
+from mar import localai, omp, providers, registry
 from mar.registry import Registry, Subscription
 
 __all__ = ["BootstrapError", "SyncReport", "render_prompt", "sync"]
@@ -142,19 +141,11 @@ def _sync_one(sub: Subscription, agent_dir: Path) -> tuple[str | None, str | Non
         return None, "unknown provider"
     if not provider.omp_provider_id or not provider.verified:
         return None, "omp provider id unverified"
-    if provider.base_url and provider.omp_base_url_env_var:
+    if provider.base_url and provider.omp_models_api:
         try:
-            omp.upsert_env_key(agent_dir, provider.omp_base_url_env_var, provider.base_url)
-            if provider.omp_models_api and provider.context_window and sub.models:
-                omp.write_model_declarations(
-                    agent_dir,
-                    provider.omp_provider_id,
-                    provider.base_url,
-                    list(sub.models),
-                    api=provider.omp_models_api,
-                    context_window=provider.context_window,
-                )
-        except omp.OmpError as exc:
+            entry = localai.declare(sub.provider, provider.base_url)
+            omp.write_provider_entry(agent_dir, provider.omp_provider_id, entry)
+        except (localai.LocalAIError, omp.OmpError) as exc:
             return None, str(exc)
         if sub.auth_method == "none":
             return provider.omp_provider_id, None
@@ -185,17 +176,15 @@ def sync(
     For every active subscription the catalog entry is resolved; entries with
     an empty or unverified omp provider id, unknown providers, and
     subscriptions without an api key are skipped and reported. Catalog entries
-    with a ``base_url`` first get their endpoint written to the agent dir's
-    ``.env`` under ``omp_base_url_env_var`` (omp's documented route for
-    self-hosted engines); keyless ones are done there, keyed ones then store
-    their api_key. A self-hosted entry with ``omp_models_api`` and a
-    verified ``context_window`` also gets its models declared in
-    ``models.yml``, because omp's built-in lm-studio discovery cannot read a
-    llama.cpp server's real window. Catalog entries with an ``omp_env_var``
-    are written to the agent dir's ``.env`` (environment fallback), all
-    others as login-style rows in omp's ``agent.db``. An ``OmpError`` from
-    one provider is reported as a skip for that provider only; the remaining
-    providers are still written.
+    with a ``base_url`` first get their models declared in ``models.yml`` by
+    discovering the endpoint's ``/v1/models`` metadata (a bare llama.cpp
+    server answers no model list omp could trust); an unreachable endpoint is
+    a skip for that provider only, which keeps an offline LAN box from
+    blocking the rest. Keyless entries are done there. Catalog entries with
+    an ``omp_env_var`` are written to the agent dir's ``.env`` (environment
+    fallback), all others as login-style rows in omp's ``agent.db``. An
+    ``OmpError`` from one provider is reported as a skip for that provider
+    only; the remaining providers are still written.
     Afterwards, each ``roles`` entry is applied via ``set_model_role``, the
     fixed :func:`omp.standard_status_line` segments replace any cloned ones,
     the ``provider/api-id`` status-line extension is installed, and hindsight

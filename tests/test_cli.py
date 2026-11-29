@@ -9,9 +9,43 @@ import sqlite3
 
 import pytest
 
-from mar import cli
+from mar import cli, localai
 
 FAKE_KEY = "sk-test-1234567890abcd"
+
+QWEN_MODEL = "qwen3.8-flash-next-abliterated-iq3_s"
+
+
+class _LocalAIResponse:
+    """Minimal urlopen response for LOCALAI export tests."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args: object) -> bool:
+        return False
+
+
+def _localai_open():
+    """Return a fake urlopen serving one Qwen model with a 1M window."""
+    body = json.dumps(
+        {
+            "data": [
+                {
+                    "id": QWEN_MODEL,
+                    "meta": {"n_ctx": 1048576},
+                    "architecture": {"input_modalities": ["text"]},
+                }
+            ]
+        }
+    ).encode()
+    return lambda request, timeout: _LocalAIResponse(body)
 
 
 @pytest.fixture()
@@ -56,15 +90,18 @@ class TestAdd:
         assert run(reg_path, "add", "zai") == 1
 
     def test_add_keyless_provider_needs_no_key(self, reg_path, capsys):
-        model = "deepseek-v4.1-flash-1017-xq-v4"
-        assert run(reg_path, "add", "strata", "--default", model) == 0
+        assert run(reg_path, "add", "localai-strata", "--default", QWEN_MODEL) == 0
         sub = json.loads(reg_path.read_text(encoding="utf-8"))["subscriptions"][0]
-        assert (sub["provider"], sub["auth_method"], sub["key"]) == ("strata", "none", None)
-        assert sub["default_model"] == model
-        assert model in capsys.readouterr().out
+        assert (sub["provider"], sub["auth_method"], sub["key"]) == (
+            "localai-strata",
+            "none",
+            None,
+        )
+        assert sub["default_model"] == QWEN_MODEL
+        assert QWEN_MODEL in capsys.readouterr().out
 
     def test_add_keyless_provider_rejects_a_key(self, reg_path, capsys):
-        assert run(reg_path, "add", "strata", "--key", FAKE_KEY) == 2
+        assert run(reg_path, "add", "localai-strata", "--key", FAKE_KEY) == 2
         assert "keyless" in capsys.readouterr().err
         assert not reg_path.exists()
 
@@ -170,7 +207,7 @@ class TestLimits:
     def test_limits_keyless_local_endpoint_probes_its_models_list(
         self, reg_path, monkeypatch, capsys
     ):
-        run(reg_path, "add", "strata", "--default", "deepseek-v4.1-flash-1017-xq-v4")
+        run(reg_path, "add", "localai-deepseek", "--default", QWEN_MODEL)
         capsys.readouterr()
         seen = {}
 
@@ -188,7 +225,7 @@ class TestLimits:
                     {
                         "data": [
                             {
-                                "id": "deepseek-v4.1-flash-1017-xq-v4",
+                                "id": QWEN_MODEL,
                                 "meta": {"n_ctx": 1048576},
                                 "architecture": {
                                     "input_modalities": ["text"],
@@ -204,11 +241,11 @@ class TestLimits:
             return FakeResponse()
 
         monkeypatch.setattr("mar.limits._open", fake_open)
-        assert run(reg_path, "limits", "strata") == 0
+        assert run(reg_path, "limits", "localai-deepseek") == 0
         out = capsys.readouterr().out
         assert seen["url"] == "http://deepseek.nj02.gurov.us/v1/models"
-        assert "strata (api):" in out
-        assert "up: 1 model \u00b7 deepseek-v4.1-flash-1017-xq-v4" in out
+        assert "localai-deepseek (api):" in out
+        assert f"up: 1 model \u00b7 {QWEN_MODEL}" in out
         assert "1048576 ctx" in out
 
 
@@ -310,27 +347,29 @@ class TestExport:
         assert "<<'MAR_EOF'" in out
         assert "OPENROUTER_API_KEY=or-key-123456789012" in out
 
-    def test_export_carries_local_endpoint_base_urls(self, reg_path, capsys):
-        run(reg_path, "add", "strata", "--default", "deepseek-v4.1-flash-1017-xq-v4")
-        run(reg_path, "add", "qwen", "--default", "qwen3.8-flash-next-abliterated-iq3_s")
+    def test_export_declares_localai_endpoints(self, reg_path, monkeypatch, capsys):
+        run(reg_path, "add", "localai-deepseek", "--default", QWEN_MODEL)
+        run(reg_path, "add", "localai-qwen", "--default", QWEN_MODEL)
         capsys.readouterr()
+        monkeypatch.setattr(localai, "_open", _localai_open())
         assert run(reg_path, "export", "--shell", "bash") == 0
-        out = capsys.readouterr().out
-        assert "LLAMA_CPP_BASE_URL=http://deepseek.nj02.gurov.us/v1" in out
-        assert "LM_STUDIO_BASE_URL=http://qwen2.nj02.gurov.us/v1" in out
-
-    @pytest.mark.parametrize("shell", ["bash", "powershell"])
-    def test_export_declares_local_model_context(self, reg_path, capsys, shell):
-        run(reg_path, "add", "qwen", "--default", "qwen3.8-flash-next-abliterated-iq3_s")
-        capsys.readouterr()
-        assert run(reg_path, "export", "--shell", shell) == 0
         captured = capsys.readouterr()
         out = captured.out
         assert "models.yml" in out
-        assert "qwen3.8-flash-next-abliterated-iq3_s" in out
+        assert "localai-deepseek:" in out and "localai-qwen:" in out
+        assert "baseUrl: http://deepseek.nj02.gurov.us/v1" in out
+        assert "baseUrl: http://qwen.nj02.gurov.us/v1" in out
+        assert f"{QWEN_MODEL} \u2014 deepseek.nj02.gurov.us" in out
+        assert f"{QWEN_MODEL} \u2014 qwen.nj02.gurov.us" in out
         assert "contextWindow: 1048576" in out
-        assert "baseUrl: http://qwen2.nj02.gurov.us/v1" in out
-        assert "contextWindow" in captured.err
+        assert "models.yml declares" in captured.err
+
+    def test_export_localai_only_needs_no_keys(self, reg_path, monkeypatch, capsys):
+        run(reg_path, "add", "localai-qwen", "--default", QWEN_MODEL)
+        capsys.readouterr()
+        monkeypatch.setattr(localai, "_open", _localai_open())
+        assert run(reg_path, "export", "--shell", "bash") == 0
+        assert "models.yml" in capsys.readouterr().out
 
     def test_export_omits_models_yml_without_a_declared_endpoint(self, reg_path, capsys):
         run(reg_path, "add", "zai", "--key", "zai-key-1234567890")
@@ -338,15 +377,42 @@ class TestExport:
         assert run(reg_path, "export", "--shell", "bash") == 0
         assert "models.yml" not in capsys.readouterr().out
 
-    def test_export_redact_keeps_base_url_plain(self, reg_path, capsys):
-        run(reg_path, "add", "strata", "--default", "deepseek-v4.1-flash-1017-xq-v4")
+    def test_export_redact_keeps_localai_endpoint_plain(
+        self, reg_path, monkeypatch, capsys
+    ):
+        run(reg_path, "add", "localai-qwen", "--default", QWEN_MODEL)
         run(reg_path, "add", "zai", "--key", "zai-key-1234567890")
         capsys.readouterr()
+        monkeypatch.setattr(localai, "_open", _localai_open())
         assert run(reg_path, "export", "--redact", "--shell", "bash") == 0
         out = capsys.readouterr().out
-        assert "LLAMA_CPP_BASE_URL=http://deepseek.nj02.gurov.us/v1" in out
+        assert "baseUrl: http://qwen.nj02.gurov.us/v1" in out
         assert "zai-key-1234567890" not in out
         assert "ZAI_API_KEY=zai-...7890" in out
+
+    def test_export_renders_the_same_localai_datasources_for_both_shells(
+        self, reg_path, monkeypatch, capsys
+    ):
+        # The Windows (PowerShell) and Linux (bash) pastables must declare the
+        # same providers from the same live endpoints.
+        run(reg_path, "add", "localai-deepseek", "--default", QWEN_MODEL)
+        run(reg_path, "add", "localai-qwen", "--default", QWEN_MODEL)
+        capsys.readouterr()
+        monkeypatch.setattr(localai, "_open", _localai_open())
+        payloads = {}
+        for shell in ("bash", "powershell"):
+            assert run(reg_path, "export", "--shell", shell) == 0
+            payloads[shell] = capsys.readouterr()
+        blocks = {}
+        for shell, captured in payloads.items():
+            assert "models.yml declares" in captured.err, shell
+            yaml_block = captured.out.split("providers:\n", 1)[1]
+            yaml_block = yaml_block.split("MAR_MODELS_EOF", 1)[0]
+            yaml_block = yaml_block.split("'@", 1)[0]
+            blocks[shell] = yaml_block
+        assert "localai-deepseek:" in blocks["powershell"]
+        assert "localai-qwen:" in blocks["powershell"]
+        assert blocks["bash"] == blocks["powershell"]
 
     def test_export_skips_oauth_and_unknown_and_envless(self, reg_path, capsys):
         run(reg_path, "add", "zai", "--key", "zai-key-1234567890")

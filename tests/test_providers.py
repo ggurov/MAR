@@ -1,10 +1,10 @@
 """Tests for the static provider catalog (M2).
 
-The catalog must mirror docs/providers.md exactly: 14 providers, fixed order,
+The catalog must mirror docs/providers.md exactly: 15 providers, fixed order,
 verification flags confirmed against omp's provider roster (2026-10-10) and
-live LAN llama.cpp probes (2026-10-23 through 2026-11-02). Validation rules
-are exercised by tampering with copies of catalog entries (the shipped
-CATALOG is frozen).
+live LAN LOCALAI probes (2026-11-18 through 2026-11-21). Validation rules are
+exercised by tampering with copies of catalog entries (the shipped CATALOG is
+frozen).
 """
 
 import dataclasses
@@ -26,8 +26,9 @@ EXPECTED_IDS = (
     "jev",
     "gemini",
     "commandcode",
-    "strata",
-    "qwen",
+    "localai-deepseek",
+    "localai-qwen",
+    "localai-strata",
 )
 
 UNVERIFIED_IDS: set[str] = set()
@@ -44,8 +45,9 @@ OMP_IDS = {
     "openrouter": "openrouter",
     "antigravity": "google-antigravity",
     "copilot": "github-copilot",
-    "strata": "llama.cpp",
-    "qwen": "lm-studio",
+    "localai-deepseek": "localai-deepseek",
+    "localai-qwen": "localai-qwen",
+    "localai-strata": "localai-strata",
 }
 
 ENV_VARS = {
@@ -61,8 +63,9 @@ ENV_VARS = {
     "jev": "TYPESAFE_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "commandcode": "COMMAND_CODE_API_KEY",
-    "strata": "",
-    "qwen": "",
+    "localai-deepseek": "",
+    "localai-qwen": "",
+    "localai-strata": "",
 }
 
 OAUTH_ENV_VARS = {
@@ -78,8 +81,9 @@ OAUTH_ENV_VARS = {
     "jev": "",
     "gemini": "",
     "commandcode": "",
-    "strata": "",
-    "qwen": "",
+    "localai-deepseek": "",
+    "localai-qwen": "",
+    "localai-strata": "",
 }
 
 EXPORT_KEY_ENV_VARS = {
@@ -95,27 +99,30 @@ EXPORT_KEY_ENV_VARS = {
     "jev": "TYPESAFE_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "commandcode": "COMMAND_CODE_API_KEY",
-    "strata": "",
-    "qwen": "",
+    "localai-deepseek": "",
+    "localai-qwen": "",
+    "localai-strata": "",
 }
 
 URL_FIELDS = ("key_url", "limits_url", "signup_url")
 
-# Self-hosted endpoints are plain HTTP on the LAN: (base_url, env route).
-BASE_URLS = {
-    "strata": ("http://deepseek.nj02.gurov.us/v1", "LLAMA_CPP_BASE_URL"),
-    "qwen": ("http://qwen2.nj02.gurov.us/v1", "LM_STUDIO_BASE_URL"),
+# Keyless LOCALAI endpoints: catalog id -> OpenAI-compatible base URL.
+LOCAL_ENDPOINTS = {
+    "localai-deepseek": "http://deepseek.nj02.gurov.us/v1",
+    "localai-qwen": "http://qwen.nj02.gurov.us/v1",
+    "localai-strata": "http://strata.nj02.gurov.us/v1",
 }
 
 AUTH_METHODS = {pid: ("api_key",) for pid in EXPECTED_IDS}
-AUTH_METHODS["strata"] = ("none",)
-AUTH_METHODS["qwen"] = ("none",)
+AUTH_METHODS["localai-deepseek"] = ("none",)
+AUTH_METHODS["localai-qwen"] = ("none",)
+AUTH_METHODS["localai-strata"] = ("none",)
 
 
 def test_ids_returns_exact_catalog_in_order():
     assert ids() == EXPECTED_IDS
     assert tuple(p.id for p in CATALOG) == EXPECTED_IDS
-    assert len(CATALOG) == 14
+    assert len(CATALOG) == 15
 
 
 def test_get_returns_matching_provider():
@@ -151,7 +158,7 @@ def test_unverified_is_empty_every_entry_confirmed():
     assert all(p.verified for p in CATALOG)
 
 
-def test_verified_are_all_fourteen_confirmed_providers():
+def test_verified_are_all_fifteen_confirmed_providers():
     assert {p.id for p in CATALOG if p.verified} == VERIFIED_IDS
 
 
@@ -175,7 +182,7 @@ def test_export_key_env_vars_match_official_roster(provider_id, env_var):
     assert get(provider_id).export_env_var == env_var
 
 
-def test_limits_kind_api_providers_include_both_local_endpoints():
+def test_limits_kind_api_providers_include_every_local_endpoint():
     api_providers = [p for p in CATALOG if p.limits_kind == "api"]
     assert [p.id for p in api_providers] == [
         "cline",
@@ -183,8 +190,9 @@ def test_limits_kind_api_providers_include_both_local_endpoints():
         "openrouter",
         "gemini",
         "commandcode",
-        "strata",
-        "qwen",
+        "localai-deepseek",
+        "localai-qwen",
+        "localai-strata",
     ]
     manual = [p.id for p in CATALOG if p.limits_kind == "manual"]
     assert "gemini" not in manual
@@ -196,49 +204,39 @@ def test_v1_defaults(provider):
     assert provider.default_model is None
 
 
-@pytest.mark.parametrize(("provider_id", "base_url"), sorted(BASE_URLS.items()))
-def test_local_endpoint_base_urls_and_env_routes(provider_id, base_url):
+@pytest.mark.parametrize(("provider_id", "base_url"), sorted(LOCAL_ENDPOINTS.items()))
+def test_local_endpoint_base_urls(provider_id, base_url):
+    assert get(provider_id).base_url == base_url
+
+
+def test_only_local_endpoints_carry_a_base_url():
+    assert [p.id for p in CATALOG if p.base_url] == list(LOCAL_ENDPOINTS)
+
+
+@pytest.mark.parametrize("provider_id", list(LOCAL_ENDPOINTS))
+def test_local_endpoints_are_keyless_with_no_web_pages(provider_id):
     provider = get(provider_id)
-    assert (provider.base_url, provider.omp_base_url_env_var) == base_url
+    assert provider.auth_methods == ("none",)
+    assert provider.verified is True
+    assert provider.omp_provider_id == provider_id
+    assert provider.limits_kind == "api"
+    assert (provider.key_url, provider.limits_url, provider.signup_url) == ("", "", "")
+    assert provider.export_env_var == "" and provider.omp_env_var == ""
+    assert provider.export_oauth_env_var == ""
 
 
-def test_only_self_hosted_entries_carry_a_base_url():
-    assert [p.id for p in CATALOG if p.base_url] == ["strata", "qwen"]
+@pytest.mark.parametrize("provider_id", list(LOCAL_ENDPOINTS))
+def test_local_endpoints_declare_discovered_models_in_models_yml(provider_id):
+    # omp cannot discover a bare llama.cpp endpoint's models, so MAR writes
+    # a models.yml provider entry from the endpoint's /v1/models metadata.
+    assert get(provider_id).omp_models_api == "openai-completions"
 
 
-def test_strata_is_keyless_with_no_web_pages():
-    strata = get("strata")
-    assert strata.auth_methods == ("none",)
-    assert strata.verified is True
-    assert strata.omp_provider_id == "llama.cpp"
-    assert strata.limits_kind == "api"
-    assert (strata.key_url, strata.limits_url, strata.signup_url) == ("", "", "")
-    assert strata.export_env_var == "" and strata.omp_env_var == ""
-
-
-def test_qwen_is_keyless_on_the_lm_studio_route():
-    qwen = get("qwen")
-    assert qwen.auth_methods == ("none",)
-    assert qwen.verified is True
-    assert qwen.omp_provider_id == "lm-studio"
-    assert qwen.limits_kind == "api"
-    assert (qwen.key_url, qwen.limits_url, qwen.signup_url) == ("", "", "")
-    assert qwen.export_env_var == "" and qwen.omp_env_var == ""
-    assert qwen.omp_base_url_env_var == "LM_STUDIO_BASE_URL"
-
-
-def test_self_hosted_entries_record_the_server_context_window():
-    assert [(p.id, p.context_window) for p in CATALOG if p.context_window] == [
-        ("strata", 1048576),
-        ("qwen", 1048576),
-    ]
-
-
-def test_only_qwen_needs_an_explicit_omp_model_declaration():
-    # omp's llama.cpp route reads n_ctx from /v1/models; its lm-studio route
-    # cannot, so qwen's window must be declared in models.yml.
+def test_only_local_endpoints_need_a_models_yml_declaration():
     assert [(p.id, p.omp_models_api) for p in CATALOG if p.omp_models_api] == [
-        ("qwen", "openai-completions")
+        ("localai-deepseek", "openai-completions"),
+        ("localai-qwen", "openai-completions"),
+        ("localai-strata", "openai-completions"),
     ]
 
 
@@ -292,28 +290,13 @@ TAMPER_CASES = [
     ),
     pytest.param(
         dataclasses.replace(BASE, base_url="http://localhost:8080/v1"),
-        "base_url requires omp_base_url_env_var",
-        id="base-url-without-env-route",
-    ),
-    pytest.param(
-        dataclasses.replace(BASE, omp_base_url_env_var="llama_cpp_base_url"),
-        "omp_base_url_env_var 'llama_cpp_base_url' does not match",
-        id="bad-base-url-env-var-shape",
-    ),
-    pytest.param(
-        dataclasses.replace(BASE, context_window=-1),
-        "context_window must be positive",
-        id="negative-context-window",
-    ),
-    pytest.param(
-        dataclasses.replace(BASE, context_window=128000),
-        "context_window requires a base_url",
-        id="context-window-without-base-url",
+        "base_url requires omp_models_api",
+        id="base-url-without-declaration",
     ),
     pytest.param(
         dataclasses.replace(BASE, omp_models_api="openai-completions"),
-        "omp_models_api requires context_window and a base_url",
-        id="models-api-without-context",
+        "omp_models_api requires a base_url",
+        id="models-api-without-base-url",
     ),
 ]
 

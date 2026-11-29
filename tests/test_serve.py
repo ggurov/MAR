@@ -609,7 +609,7 @@ class TestServicesSnapshot:
         _add_sub(
             registry_path,
             {
-                "provider": "strata",
+                "provider": "localai-deepseek",
                 "auth_method": "none",
                 "key": None,
                 "models": ["deepseek-v4.1-flash-1017-xq-v4"],
@@ -624,7 +624,7 @@ class TestServicesSnapshot:
         def fake_fetch(provider_id, key, **kwargs):
             calls.append((provider_id, key))
             return limits.LimitSnapshot(
-                provider="strata",
+                provider="localai-deepseek",
                 fetched_at="2026-10-23T00:00:00+00:00",
                 items=(),
                 source="api",
@@ -636,9 +636,9 @@ class TestServicesSnapshot:
         monkeypatch.setattr(serve, "_omp_cache", {})
         monkeypatch.setattr(serve, "_run_omp_usage", dict)
         row = next(
-            r for r in serve.services_snapshot(registry_path) if r["provider"] == "strata"
+            r for r in serve.services_snapshot(registry_path) if r["provider"] == "localai-deepseek"
         )
-        assert ("strata", "") in calls
+        assert ("localai-deepseek", "") in calls
         assert row["usage"] == "up: 1 model \u00b7 deepseek-v4.1-flash-1017-xq-v4"
         assert row["endpoint"] == "http://deepseek.nj02.gurov.us/v1"
         assert row["limits_url"] == ""
@@ -751,7 +751,7 @@ class TestIndexHtml:
         _add_sub(
             registry_path,
             {
-                "provider": "strata",
+                "provider": "localai-deepseek",
                 "auth_method": "none",
                 "key": None,
                 "models": ["deepseek-v4.1-flash-1017-xq-v4"],
@@ -772,7 +772,7 @@ class TestIndexHtml:
         html = serve.render_index_html("localhost:8930", registry_path)
         assert (
             '<a href="http://deepseek.nj02.gurov.us/v1" target="_blank"'
-            ' rel="noopener"><b>strata</b></a>' in html
+            ' rel="noopener"><b>localai-deepseek</b></a>' in html
         )
 
 

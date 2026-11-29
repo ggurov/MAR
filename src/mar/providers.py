@@ -1,4 +1,4 @@
-"""Static catalog of the user's 14 AI providers + integrity validation.
+"""Static catalog of the user's 15 AI providers + integrity validation.
 
 Editorial source: docs/providers.md (kept in sync with it). The catalog is the
 single place MAR learns provider facts from; it never invents defaults or
@@ -63,22 +63,13 @@ class Provider:
         verified: True only for facts confirmed live on this machine or via
             documented public API; False means best-known, unconfirmed.
         notes: Short human note; unconfirmed omp ids say "omp id unverified".
-        omp_base_url_env_var: When nonempty, omp reads this provider's
-            endpoint from this environment variable (written to the agent
-            dir's ``.env``) — the documented omp route for self-hosted
-            engines, e.g. ``LLAMA_CPP_BASE_URL``. Empty means the provider
-            has no configurable endpoint.
-        base_url: Endpoint MAR hands to omp for a self-hosted, keyless
-            provider (plain ``http://`` on the LAN is expected); empty for
+        base_url: OpenAI-compatible root of a keyless self-hosted LOCALAI
+            endpoint (plain ``http://`` on the LAN is expected); empty for
             every hosted provider.
-        context_window: Verified prompt window in tokens for the models this
-            self-hosted endpoint serves; 0 when unknown. Used only when
-            ``omp_models_api`` is set.
-        omp_models_api: When nonempty, omp cannot infer this endpoint's real
-            context window through its built-in discovery, so MAR declares
-            the models in ``models.yml`` under this omp API instead. Empty
-            means built-in discovery is sufficient (``llama.cpp`` reads
-            ``meta.n_ctx``; ``lm-studio`` does not and falls back to 128k).
+        omp_models_api: When nonempty, MAR declares the endpoint's models in
+            omp's ``models.yml`` under this API, discovered live from the
+            endpoint's ``/v1/models`` (omp's built-in discovery cannot read
+            a bare llama.cpp server). Requires ``base_url``.
     """
 
     id: str
@@ -95,9 +86,7 @@ class Provider:
     limits_kind: str
     verified: bool
     notes: str
-    omp_base_url_env_var: str = ""
     base_url: str = ""
-    context_window: int = 0
     omp_models_api: str = ""
 
 
@@ -325,13 +314,13 @@ CATALOG: tuple[Provider, ...] = (
             "against /alpha/whoami."),
     ),
     Provider(
-        id="strata",
-        display="Strata (local llama.cpp)",
+        id="localai-deepseek",
+        display="LOCALAI \u2014 deepseek.nj02",
         auth_methods=("none",),
         key_url="",
         limits_url="",
         signup_url="",
-        omp_provider_id="llama.cpp",
+        omp_provider_id="localai-deepseek",
         omp_env_var="",
         export_env_var="",
         export_oauth_env_var="",
@@ -339,25 +328,24 @@ CATALOG: tuple[Provider, ...] = (
         limits_kind="api",
         verified=True,
         notes=(
-            "Self-hosted llama.cpp server on the LAN; keyless, so MAR writes "
-            "no credential — only the endpoint (LLAMA_CPP_BASE_URL). Probed "
-            "live 2026-11-07 at the stable hostname: GET /v1/models reports "
-            "deepseek-v4.1-flash-1017-xq-v4 (n_ctx 1048576, input text); "
-            "POST /v1/chat/completions and POST /v1/responses answer; "
-            "GET /health 200. omp was verified against this server "
-            "(2026-10-31) as llama.cpp/<model>."),
-        omp_base_url_env_var="LLAMA_CPP_BASE_URL",
+            "Keyless LOCALAI endpoint on the LAN; MAR writes no credential "
+            "and no env var, only a models.yml provider entry discovered "
+            "from GET /v1/models. Probed live 2026-11-21: reports "
+            "qwen3.8-flash-next-abliterated-iq3_s (n_ctx 1048576, input "
+            "text). Serves the same model id as localai-qwen; the declared "
+            "display name carries the host so the two stay distinguishable "
+            "in omp."),
         base_url="http://deepseek.nj02.gurov.us/v1",
-        context_window=1048576,
+        omp_models_api="openai-completions",
     ),
     Provider(
-        id="qwen",
-        display="Qwen (local llama.cpp)",
+        id="localai-qwen",
+        display="LOCALAI \u2014 qwen.nj02",
         auth_methods=("none",),
         key_url="",
         limits_url="",
         signup_url="",
-        omp_provider_id="lm-studio",
+        omp_provider_id="localai-qwen",
         omp_env_var="",
         export_env_var="",
         export_oauth_env_var="",
@@ -365,18 +353,37 @@ CATALOG: tuple[Provider, ...] = (
         limits_kind="api",
         verified=True,
         notes=(
-            "Second self-hosted llama.cpp server on the LAN; keyless, so MAR "
-            "writes only the endpoint. omp reaches it through its built-in "
-            "OpenAI-compatible lm-studio provider (LM_STUDIO_BASE_URL). "
-            "Probed live 2026-11-07 at the stable hostname: GET /v1/models "
-            "reports qwen3.8-flash-next-abliterated-iq3_s (n_ctx 1048576, "
-            "input text); POST /v1/chat/completions and POST /v1/responses "
-            "answer; GET /health 200. omp completed a plain reply as "
-            "lm-studio/qwen3.8-flash-next-abliterated-iq3_s (2026-11-02)."
-        ),
-        omp_base_url_env_var="LM_STUDIO_BASE_URL",
-        base_url="http://qwen2.nj02.gurov.us/v1",
-        context_window=1048576,
+            "Keyless LOCALAI endpoint on the LAN; MAR writes no credential "
+            "and no env var, only a models.yml provider entry discovered "
+            "from GET /v1/models. Probed live 2026-11-18: reports "
+            "qwen3.8-flash-next-abliterated-iq3_s (n_ctx 1048576, input "
+            "text). Serves the same model id as localai-deepseek; the "
+            "declared display name carries the host so the two stay "
+            "distinguishable in omp."),
+        base_url="http://qwen.nj02.gurov.us/v1",
+        omp_models_api="openai-completions",
+    ),
+    Provider(
+        id="localai-strata",
+        display="LOCALAI \u2014 strata.nj02",
+        auth_methods=("none",),
+        key_url="",
+        limits_url="",
+        signup_url="",
+        omp_provider_id="localai-strata",
+        omp_env_var="",
+        export_env_var="",
+        export_oauth_env_var="",
+        default_model=None,
+        limits_kind="api",
+        verified=True,
+        notes=(
+            "Keyless llama-swap endpoint on the LAN; MAR writes no "
+            "credential and no env var, only a models.yml provider entry "
+            "listing every model the server advertises. Probed live "
+            "2026-11-18: GET /v1/models lists 14 models; per-model context "
+            "windows come from llama-swap's /api/models (most 8k-32k)."),
+        base_url="http://strata.nj02.gurov.us/v1",
         omp_models_api="openai-completions",
     ),
 )
@@ -386,7 +393,7 @@ def ids() -> tuple[str, ...]:
     """Return the catalog ids in their fixed, documented order.
 
     Returns:
-        Tuple of provider ids, exactly the 14 lines of docs/providers.md.
+        Tuple of provider ids, exactly the 15 lines of docs/providers.md.
     """
     return tuple(provider.id for provider in CATALOG)
 
@@ -417,15 +424,13 @@ def validate(catalog: Sequence[Provider] = CATALOG) -> list[str]:
 
     Rules: unique ids; catalog ids match ``^[a-z0-9][a-z0-9-]*$``;
     omp_provider_id matches ``^[a-z0-9][a-z0-9.-]*$`` (omp spells
-    self-hosted engines with a dot: ``llama.cpp``); omp_env_var,
-    export_oauth_env_var and omp_base_url_env_var match
-    ``^[A-Z][A-Z0-9_]*$``;
+    self-hosted engines with a dot: ``llama.cpp``); omp_env_var and
+    export_oauth_env_var match ``^[A-Z][A-Z0-9_]*$``;
     key_url/limits_url/signup_url start with ``https://``; a non-empty
-    base_url starts with ``http://``/``https://`` and comes with an omp env
-    route; context_window is a positive integer and requires base_url;
-    omp_models_api requires context_window and base_url; limits_kind in
-    {"api", "manual"}; verified entries must have a non-empty
-    omp_provider_id and either limits_url or base_url.
+    base_url starts with ``http://``/``https://`` and comes with an
+    ``omp_models_api`` declaration; ``omp_models_api`` requires base_url;
+    limits_kind in {"api", "manual"}; verified entries must have a
+    non-empty omp_provider_id and either limits_url or base_url.
 
     Args:
         catalog: Entries to check; defaults to the shipped CATALOG so the
@@ -467,30 +472,13 @@ def validate(catalog: Sequence[Provider] = CATALOG) -> list[str]:
                     f"provider '{pid}': base_url must start with http:// or "
                     f"https:// (got '{provider.base_url}')"
                 )
-            if not provider.omp_base_url_env_var:
+            if not provider.omp_models_api:
                 problems.append(
-                    f"provider '{pid}': base_url requires "
-                    "omp_base_url_env_var (omp needs an env route for the "
-                    "endpoint)"
+                    f"provider '{pid}': base_url requires omp_models_api "
+                    "(omp cannot discover this endpoint's models)"
                 )
-        if provider.context_window < 0:
-            problems.append(
-                f"provider '{pid}': context_window must be positive "
-                f"(got {provider.context_window})"
-            )
-        if provider.context_window and not provider.base_url:
-            problems.append(f"provider '{pid}': context_window requires a base_url")
-        if provider.omp_models_api and not (provider.context_window and provider.base_url):
-            problems.append(
-                f"provider '{pid}': omp_models_api requires context_window and a base_url"
-            )
-        if provider.omp_base_url_env_var and not _ENV_RE.match(
-            provider.omp_base_url_env_var
-        ):
-            problems.append(
-                f"provider '{pid}': omp_base_url_env_var "
-                f"'{provider.omp_base_url_env_var}' does not match {_ENV_PATTERN}"
-            )
+        if provider.omp_models_api and not provider.base_url:
+            problems.append(f"provider '{pid}': omp_models_api requires a base_url")
         if provider.verified and not (provider.limits_url or provider.base_url):
             problems.append(
                 f"provider '{pid}': verified=True but limits_url is empty"

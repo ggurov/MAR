@@ -9,12 +9,13 @@ from __future__ import annotations
 import dataclasses
 import json
 import sqlite3
+import urllib.error
 from pathlib import Path
 
 import pytest
 import yaml
 
-from mar import omp
+from mar import localai, omp
 from mar.bootstrap import BootstrapError, SyncReport, render_prompt, sync
 from mar.omp import OmpError
 from mar.registry import Registry, Subscription
@@ -138,30 +139,30 @@ def test_prompt_unknown_provider_still_renders(tmp_path: Path) -> None:
     assert "- ghost-labs (unverified provider) — default model: none" in prompt
 
 
-
 def test_prompt_local_endpoint_carries_url_and_omp_model_ref(tmp_path: Path) -> None:
-    model = "deepseek-v4.1-flash-1017-xq-v4"
+    model = "qwen3.8-flash-next-abliterated-iq3_s"
     reg = _registry(
-        tmp_path, [_sub("strata", auth_method="none", key=None, model=model)]
+        tmp_path,
+        [_sub("localai-deepseek", auth_method="none", key=None, model=model)],
     )
     prompt = render_prompt(reg)
     assert (
-        f"- strata (Strata (local llama.cpp)) — default model: {model} — "
-        f"endpoint: http://deepseek.nj02.gurov.us/v1 "
-        f"(omp model: llama.cpp/{model})"
+        f"- localai-deepseek (LOCALAI \u2014 deepseek.nj02) — "
+        f"default model: {model} — endpoint: http://deepseek.nj02.gurov.us/v1 "
+        f"(omp model: localai-deepseek/{model})"
     ) in prompt
 
 
-def test_prompt_second_local_endpoint_uses_lm_studio_ref(tmp_path: Path) -> None:
+def test_prompt_second_local_endpoint_names_its_own_host(tmp_path: Path) -> None:
     model = "qwen3.8-flash-next-abliterated-iq3_s"
     reg = _registry(
-        tmp_path, [_sub("qwen", auth_method="none", key=None, model=model)]
+        tmp_path, [_sub("localai-qwen", auth_method="none", key=None, model=model)]
     )
     prompt = render_prompt(reg)
     assert (
-        f"- qwen (Qwen (local llama.cpp)) — default model: {model} — "
-        f"endpoint: http://qwen2.nj02.gurov.us/v1 "
-        f"(omp model: lm-studio/{model})"
+        f"- localai-qwen (LOCALAI \u2014 qwen.nj02) — default model: {model} — "
+        f"endpoint: http://qwen.nj02.gurov.us/v1 "
+        f"(omp model: localai-qwen/{model})"
     ) in prompt
 
 # ------------------------------------------------------------------------ sync
@@ -181,7 +182,9 @@ def test_sync_writes_zai_key_into_tmp_agent_db(tmp_path: Path) -> None:
         ).fetchall()
     finally:
         conn.close()
-    assert rows == [("zai", "api_key", json.dumps({"key": FAKE_KEY}, separators=(",", ":")))]
+    assert rows == [
+        ("zai", "api_key", json.dumps({"key": FAKE_KEY}, separators=(",", ":")))
+    ]
 
 
 def test_sync_writes_env_var_provider_to_dotenv(tmp_path: Path) -> None:
@@ -196,78 +199,117 @@ def test_sync_writes_env_var_provider_to_dotenv(tmp_path: Path) -> None:
     assert content == f"CURSOR_ACCESS_TOKEN={FAKE_KEY}\n"
 
 
-def test_sync_writes_base_url_env_for_keyless_local_endpoint(tmp_path: Path) -> None:
+class _Response:
+    """Minimal urlopen response for LOCALAI discovery tests."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args: object) -> bool:
+        return False
+
+
+def _localai_open(models: list[dict[str, object]]):
+    """Return a fake urlopen whose /v1/models body carries ``models``."""
+
+    def fake(request, timeout):
+        return _Response(json.dumps({"data": models}).encode())
+
+    return fake
+
+
+QWEN_MODEL = "qwen3.8-flash-next-abliterated-iq3_s"
+
+
+def _qwen_model() -> dict[str, object]:
+    return {
+        "id": QWEN_MODEL,
+        "object": "model",
+        "meta": {"n_ctx": 1048576},
+        "architecture": {"input_modalities": ["text"]},
+    }
+
+
+def test_sync_declares_localai_endpoint_in_models_yml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     agent_dir = tmp_path / "agent"
-    model = "deepseek-v4.1-flash-1017-xq-v4"
+    monkeypatch.setattr(localai, "_open", _localai_open([_qwen_model()]))
     reg = _registry(
-        tmp_path, [_sub("strata", auth_method="none", key=None, model=model)]
+        tmp_path,
+        [_sub("localai-qwen", auth_method="none", key=None, model=QWEN_MODEL)],
     )
 
     report = sync(reg, agent_dir=agent_dir)
 
-    assert report == SyncReport(written=("llama.cpp",), skipped=())
-    content = (agent_dir / ".env").read_text(encoding="utf-8")
-    assert content == "LLAMA_CPP_BASE_URL=http://deepseek.nj02.gurov.us/v1\n"
+    assert report == SyncReport(written=("localai-qwen",), skipped=())
+    assert not (agent_dir / ".env").exists()
     assert not (agent_dir / "agent.db").exists()
+    document = yaml.safe_load((agent_dir / "models.yml").read_text(encoding="utf-8"))
+    entry = document["providers"]["localai-qwen"]
+    assert entry["baseUrl"] == "http://qwen.nj02.gurov.us/v1"
+    assert entry["auth"] == "none"
+    (declared,) = entry["models"]
+    assert declared["id"] == QWEN_MODEL
+    assert declared["name"] == f"{QWEN_MODEL} \u2014 qwen.nj02.gurov.us"
+    assert declared["contextWindow"] == 1048576
 
 
-def test_sync_writes_base_url_env_for_second_local_endpoint(tmp_path: Path) -> None:
+def test_sync_localai_declaration_replaces_stale_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     agent_dir = tmp_path / "agent"
-    model = "qwen3.8-flash-next-abliterated-iq3_s"
-    reg = _registry(
-        tmp_path, [_sub("qwen", auth_method="none", key=None, model=model)]
+    agent_dir.mkdir()
+    (agent_dir / "models.yml").write_text(
+        "providers:\n"
+        "  localai-qwen:\n"
+        "    api: openai-completions\n"
+        "    auth: none\n"
+        "    baseUrl: http://old.example/v1\n"
+        "    models:\n"
+        "      - id: stale-model\n"
+        "  zai:\n"
+        "    apiKey: ZAI_API_KEY\n",
+        encoding="utf-8",
     )
-
-    report = sync(reg, agent_dir=agent_dir)
-
-    assert report == SyncReport(written=("lm-studio",), skipped=())
-    content = (agent_dir / ".env").read_text(encoding="utf-8")
-    assert content == "LM_STUDIO_BASE_URL=http://qwen2.nj02.gurov.us/v1\n"
-
-
-def test_sync_declares_second_local_endpoint_context_for_omp(tmp_path: Path) -> None:
-    agent_dir = tmp_path / "agent"
-    model = "qwen3.8-flash-next-abliterated-iq3_s"
-    reg = _registry(tmp_path, [_sub("qwen", auth_method="none", key=None, model=model)])
+    monkeypatch.setattr(localai, "_open", _localai_open([_qwen_model()]))
+    reg = _registry(
+        tmp_path, [_sub("localai-qwen", auth_method="none", key=None)]
+    )
 
     sync(reg, agent_dir=agent_dir)
 
     document = yaml.safe_load((agent_dir / "models.yml").read_text(encoding="utf-8"))
-    entry = document["providers"]["lm-studio"]
-    assert entry["baseUrl"] == "http://qwen2.nj02.gurov.us/v1"
-    (declared,) = entry["models"]
-    assert declared["id"] == model
-    assert declared["contextWindow"] == 1048576
+    assert document["providers"]["zai"] == {"apiKey": "ZAI_API_KEY"}
+    assert [m["id"] for m in document["providers"]["localai-qwen"]["models"]] == [
+        QWEN_MODEL
+    ]
 
 
-def test_sync_does_not_declare_models_for_the_llama_cpp_route(tmp_path: Path) -> None:
-    agent_dir = tmp_path / "agent"
+def test_sync_reports_unreachable_localai_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(request, timeout):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(localai, "_open", refuse)
     reg = _registry(
-        tmp_path,
-        [_sub("strata", auth_method="none", key=None, model="deepseek-v4.1-flash-1017-xq-v4")],
+        tmp_path, [_sub("localai-qwen", auth_method="none", key=None)]
     )
 
-    sync(reg, agent_dir=agent_dir)
+    report = sync(reg, agent_dir=tmp_path / "agent")
 
-    # omp's llama.cpp discovery reads meta.n_ctx itself; an explicit entry
-    # would only freeze the model list.
-    assert not (agent_dir / "models.yml").exists()
-
-
-def test_sync_rewrites_existing_base_url_in_place(tmp_path: Path) -> None:
-    agent_dir = tmp_path / "agent"
-    agent_dir.mkdir()
-    (agent_dir / ".env").write_text(
-        "LLAMA_CPP_BASE_URL=http://127.0.0.1:8080\nOTHER=keep\n", encoding="utf-8"
-    )
-    reg = _registry(tmp_path, [_sub("strata", auth_method="none", key=None)])
-
-    sync(reg, agent_dir=agent_dir)
-
-    content = (agent_dir / ".env").read_text(encoding="utf-8")
-    assert content == (
-        "LLAMA_CPP_BASE_URL=http://deepseek.nj02.gurov.us/v1\nOTHER=keep\n"
-    )
+    assert report.written == ()
+    (skip,) = report.skipped
+    assert skip[0] == "localai-qwen"
+    assert "unreachable" in skip[1]
+    assert not (tmp_path / "agent" / "models.yml").exists()
 
 
 def test_sync_skips_unverified_omp_id(
