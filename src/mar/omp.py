@@ -6,8 +6,9 @@ itself authenticates against providers. Four artifacts are touched:
 - ``<agent_dir>/agent.db`` — SQLite store, table ``auth_credentials`` (DDL
   verified against a live omp install; kept verbatim in
   ``_AUTH_CREDENTIALS_DDL`` and mirrored in docs/architecture.md).
-- ``<agent_dir>/config.yml`` — omp config; MAR edits ``modelRoles`` and the
-  ``statusLine`` segment list, leaving every other top-level key alone.
+- ``<agent_dir>/config.yml`` — omp config; MAR edits ``modelRoles``,
+  ``statusLine``, ``searxng.endpoint``, and ``hindsight.autoRetain``, leaving
+  every other top-level key alone.
 - ``<agent_dir>/models.yml`` — model declarations for self-hosted endpoints
   whose built-in omp discovery cannot read the real context window; other
   providers and keys in the file are preserved.
@@ -32,6 +33,8 @@ from pathlib import Path
 import yaml
 
 __all__ = [
+    "DEFAULT_SEARXNG_ENDPOINT",
+    "DEFAULT_SEARXNG_WEB_ROLE",
     "OauthCredential",
     "OmpError",
     "default_agent_dir",
@@ -46,9 +49,16 @@ __all__ = [
     "upsert_env_key",
     "write_hindsight_settings",
     "write_provider_entry",
+    "write_searxng_settings",
     "write_status_line",
     "write_status_line_extension",
 ]
+
+DEFAULT_SEARXNG_ENDPOINT = "http://search.nj02.gurov.us"
+"""MAR-managed SearXNG web-search endpoint for omp's ``web/searxng`` provider."""
+
+DEFAULT_SEARXNG_WEB_ROLE = "web/searxng"
+"""Primary omp ``web`` role: use the self-hosted SearXNG provider."""
 
 _ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
@@ -289,6 +299,41 @@ def write_hindsight_settings(agent_dir: Path, *, auto_retain: bool = False) -> N
         raise OmpError(f"{config_path} has a non-mapping hindsight entry")
     section["autoRetain"] = auto_retain
     config["hindsight"] = section
+    _write_config(agent_dir, config_path, config)
+
+
+def write_searxng_settings(
+    agent_dir: Path, endpoint: str = DEFAULT_SEARXNG_ENDPOINT
+) -> None:
+    """Merge MAR's SearXNG web-search endpoint into config.yml.
+
+    Sets ``searxng.endpoint`` so omp's ``web/searxng`` provider has a server
+    to query. All other ``searxng`` entries (token, basic auth, categories,
+    language, safesearch) and top-level keys are preserved; omp re-serializes
+    this file anyway, so comments are not kept. The endpoint is normalized by
+    stripping surrounding whitespace and a trailing slash.
+
+    Args:
+        agent_dir: omp agent directory holding config.yml (created if missing).
+        endpoint: SearXNG base URL; default :data:`DEFAULT_SEARXNG_ENDPOINT`.
+
+    Raises:
+        OmpError: endpoint is blank/not an ``http(s)`` URL, config.yml is not
+            a YAML mapping, its searxng entry is not a mapping, or the write
+            failed.
+    """
+    endpoint = endpoint.strip().rstrip("/")
+    if not endpoint.startswith(("http://", "https://")):
+        raise OmpError(f"searxng endpoint must be an http(s) URL: {endpoint!r}")
+    agent_dir = Path(agent_dir)
+    config_path, config = _load_config(agent_dir)
+    section = config.get("searxng", {})
+    if section is None:
+        section = {}
+    if not isinstance(section, dict):
+        raise OmpError(f"{config_path} has a non-mapping searxng entry")
+    section["endpoint"] = endpoint
+    config["searxng"] = section
     _write_config(agent_dir, config_path, config)
 
 

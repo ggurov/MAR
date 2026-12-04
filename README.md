@@ -177,6 +177,13 @@ refresh; export warns when a token is already dead or dying. Skip notes
 (providers without env routes, e.g. antigravity → `/login google-antigravity`)
 print to stderr, never into the block.
 
+Web search is wired to the collective's SearXNG instance. The payload pins
+`searxng.endpoint` = `http://search.nj02.gurov.us`; `mar omp-sync` also sets
+`modelRoles.web` = `web/searxng` (unless `--set-role web=...` overrides it).
+`mar export` carries the source host's `modelRoles`, so sync the source once
+before exporting to fresh boxes; existing target configs keep their own roles.
+The serve page's Web search card links the instance.
+
 PowerShell JSON-valued config lines come in a version branch: 5.1-7.2 use the
 `--%` stop-parsing token (legacy native-argument passing strips embedded
 quotes), while 7.3+ uses the plain string form (it re-escapes arguments even
@@ -196,10 +203,10 @@ PS> mar prompt    # the startup prompt for a fresh omp session
 | `mar add <provider> --key KEY` | Register a subscription (`--key-stdin` avoids shell history; `--default` picks a model) |
 | `mar list [--json]` | Active subscriptions, masked keys, default models |
 | `mar limits [provider]` | Real API checks (OpenRouter balance, Gemini key-liveness, commandcode per-key balance + 5h/weekly/monthly windows, Cline credit balance, OpenCode Go windows); exact pointers elsewhere |
-| `mar omp-sync [--set-role role=model]` | Write stored keys into omp (agent.db / `.env`), set `modelRoles` |
+| `mar omp-sync [--set-role role=model]` | Write stored keys into omp (agent.db / `.env`), set `modelRoles` (default `web/searxng`), pin `searxng.endpoint` |
 | `mar pull` | Adopt credentials from the local omp install (`agent.db` OAuth logins + `.env` keys) into the registry |
-| `mar export [--shell bash] [--memory on\|off] [--memory-url URL] [--account PROVIDER=LABEL] [--tokenpool URL] [--output F]` | The zero-install pastable — commands only, BEGIN/END framed, notes on stderr; `--account` pins a key for this run; `--tokenpool` (or `$MAR_TOKENPOOL_URL`) declares the tokenpool omp provider in `models.yml` from its `/v1/models`; `--memory off` writes `memory.backend off` |
-| `mar serve [--port N] [--host ADDR]` | LAN HTTP server: HTML status page (copy-to-clipboard pastables, services table with inline progress-bar quotas + exact numbers on hover, renewals, per-provider key radios, usage links) + `/config.sh` \| `/config.ps1` payloads, regenerated per request — ops (Windows task, auto-restart, logs, re-register): [docs/serve-operations.md](docs/serve-operations.md) |
+| `mar export [--shell bash] [--memory on\|off] [--memory-url URL] [--account PROVIDER=LABEL] [--tokenpool URL] [--output F]` | The zero-install pastable — commands only, BEGIN/END framed, notes on stderr; `--account` pins a key for this run; `--tokenpool` (or `$MAR_TOKENPOOL_URL`) declares the tokenpool omp provider in `models.yml` from its `/v1/models`; `--memory off` writes `memory.backend off`; pins `searxng.endpoint` |
+| `mar serve [--port N] [--host ADDR]` | LAN HTTP server: HTML status page (copy-to-clipboard pastables, Web search/SearXNG card, services table with inline progress-bar quotas + exact numbers on hover, renewals, per-provider key radios, usage links) + `/config.sh` \| `/config.ps1` payloads, regenerated per request — ops (Windows task, auto-restart, logs, re-register): [docs/serve-operations.md](docs/serve-operations.md) |
 | `mar prompt` | Startup prompt for a fresh omp session |
 | `mar account add <provider> <name> --key-stdin` | Add an alternate key for the same provider (another account); the primary key stays stored |
 | `mar account select <provider> <name\|original>` | Choose which key `mar export`/`omp-sync`/`limits`/`serve` serve |

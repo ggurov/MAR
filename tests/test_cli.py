@@ -583,6 +583,10 @@ class TestExport:
             "omp config set hindsight.apiUrl http://hub.nj02.gurov.us:8888" in out
         )
         assert "omp config set composer.tokenRate true" in out
+        assert (
+            "omp config set searxng.endpoint http://search.nj02.gurov.us" in out
+        )
+        assert "web search" in captured.err
         assert "thinking blocks hidden" in captured.err
         assert "advisor engagement is pinned OFF" in captured.err
         assert "approval pinned to yolo" in captured.err
@@ -622,6 +626,9 @@ class TestExport:
             "omp config set hindsight.apiUrl http://hub.nj02.gurov.us:8888" in out
         )
         assert "omp config set composer.tokenRate true" in out
+        assert (
+            "omp config set searxng.endpoint http://search.nj02.gurov.us" in out
+        )
         assert "advisor engagement is pinned OFF" in captured.err
         assert "global memory" in captured.err
         assert (

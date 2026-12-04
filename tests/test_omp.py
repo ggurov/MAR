@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from mar.omp import (
+    DEFAULT_SEARXNG_ENDPOINT,
     OmpError,
     default_agent_dir,
     list_credentials,
@@ -29,6 +30,7 @@ from mar.omp import (
     upsert_env_key,
     write_hindsight_settings,
     write_provider_entry,
+    write_searxng_settings,
     write_status_line,
     write_status_line_extension,
 )
@@ -804,3 +806,46 @@ def test_write_hindsight_settings_creates_missing_config(tmp_path: Path) -> None
     write_hindsight_settings(tmp_path)
     config = yaml.safe_load((tmp_path / "config.yml").read_text(encoding="utf-8"))
     assert config == {"hindsight": {"autoRetain": False}}
+
+
+def test_write_searxng_settings_sets_endpoint(tmp_path: Path) -> None:
+    write_searxng_settings(tmp_path)
+    config = yaml.safe_load((tmp_path / "config.yml").read_text(encoding="utf-8"))
+    assert config == {"searxng": {"endpoint": DEFAULT_SEARXNG_ENDPOINT}}
+
+
+def test_write_searxng_settings_preserves_other_options(tmp_path: Path) -> None:
+    (tmp_path / "config.yml").write_text(
+        yaml.safe_dump({"searxng": {"token": "secret", "language": "de"}}),
+        encoding="utf-8",
+    )
+    write_searxng_settings(tmp_path)
+    config = yaml.safe_load((tmp_path / "config.yml").read_text(encoding="utf-8"))
+    assert config["searxng"] == {
+        "token": "secret",
+        "language": "de",
+        "endpoint": DEFAULT_SEARXNG_ENDPOINT,
+    }
+
+
+def test_write_searxng_settings_updates_stale_endpoint(tmp_path: Path) -> None:
+    (tmp_path / "config.yml").write_text(
+        yaml.safe_dump({"searxng": {"endpoint": "http://old.example:8081"}}),
+        encoding="utf-8",
+    )
+    write_searxng_settings(tmp_path)
+    config = yaml.safe_load((tmp_path / "config.yml").read_text(encoding="utf-8"))
+    assert config["searxng"]["endpoint"] == DEFAULT_SEARXNG_ENDPOINT
+
+
+def test_write_searxng_settings_rejects_non_mapping_section(tmp_path: Path) -> None:
+    (tmp_path / "config.yml").write_text(
+        yaml.safe_dump({"searxng": "nope"}), encoding="utf-8"
+    )
+    with pytest.raises(OmpError):
+        write_searxng_settings(tmp_path)
+
+
+def test_write_searxng_settings_rejects_blank_endpoint(tmp_path: Path) -> None:
+    with pytest.raises(OmpError):
+        write_searxng_settings(tmp_path, endpoint="  ")

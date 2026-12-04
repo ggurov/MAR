@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from mar import cli, limits, serve
+from mar import cli, limits, omp, serve
 
 
 @pytest.fixture()
@@ -41,6 +41,10 @@ class TestRenderConfig:
         assert "omp config set composer.tokenRate true" in body
         assert "omp config set memory.backend hindsight" in body
         assert f"omp config set hindsight.apiUrl {cli.DEFAULT_GLOBAL_MEMORY_URL}" in body
+        assert (
+            f"omp config set searxng.endpoint {omp.DEFAULT_SEARXNG_ENDPOINT}"
+            in body
+        )
         assert "BEGIN" not in body
         assert "END" not in body
 
@@ -698,6 +702,11 @@ class TestIndexHtml:
         )
         memory_card = html.split("<h2>Global memory</h2>", 1)[1].split("</div>", 1)[0]
         assert "Open Hindsight dashboard" in memory_card
+        assert "<h2>Web search</h2>" in html
+        web_card = html.split("<h2>Web search</h2>", 1)[1].split("</div>", 1)[0]
+        assert f"searxng.endpoint = {omp.DEFAULT_SEARXNG_ENDPOINT}" in web_card
+        assert "modelRoles.web = web/searxng" in web_card
+        assert f'href="{omp.DEFAULT_SEARXNG_ENDPOINT}"' in web_card
         assert "config.ps1" in html
         assert "navigator.clipboard" in body_guard(html)  # secure-context copy path
         assert "execCommand" in html  # non-secure-context fallback

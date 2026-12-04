@@ -757,6 +757,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
         ]
     else:
         settings.append(("memory.backend", "off", False))
+    settings.append(("searxng.endpoint", omp.DEFAULT_SEARXNG_ENDPOINT, False))
     settings_lines: list[str] = []
     ps_scalar_lines: list[str] = []
     ps_json_values: list[tuple[str, str]] = []
@@ -796,6 +797,10 @@ def _cmd_export(args: argparse.Namespace) -> int:
             "memory disabled: memory.backend off "
             "(the box will not use any memory backend)"
         )
+    notes.append(
+        f"web search: searxng.endpoint={omp.DEFAULT_SEARXNG_ENDPOINT} "
+        "(modelRoles.web is carried from this host's config.yml)"
+    )
 
     # Pin the display instead of cloning it: cloned segment lists drift across
     # installs, and the built-in `model` segment shows a catalog display name
