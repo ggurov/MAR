@@ -8,7 +8,8 @@ Owns the bridge between MAR's registry and a fresh omp install. Two jobs:
   custom ``~/.mar/prompt.md`` text.
 - ``sync`` pushes one api_key credential per active, verified subscription
   (the selected alternate account's key when one is selected) into omp's
-  ``agent.db``, applies model roles to ``config.yml``, and declares every
+  ``agent.db``, applies model roles and the SearXNG web-search endpoint to
+  ``config.yml``, and declares every
   keyless LOCALAI endpoint's models (discovered from its ``/v1/models``) in
   ``models.yml``. MAR never writes a guessed omp provider id: entries with an
   empty omp id or ``verified=False`` are skipped and reported instead.
@@ -185,12 +186,13 @@ def sync(
     fallback), all others as login-style rows in omp's ``agent.db``. An
     ``OmpError`` from one provider is reported as a skip for that provider
     only; the remaining providers are still written.
-    Afterwards, each ``roles`` entry is applied via ``set_model_role``, the
+    Afterwards, each ``roles`` entry is applied via ``set_model_role`` (with
+    ``modelRoles.web = web/searxng`` as the default unless overridden), the
     fixed :func:`omp.standard_status_line` segments replace any cloned ones,
-    the ``provider/api-id`` status-line extension is installed, and hindsight
-    auto-retain is disabled (only explicit ``retain`` tool calls write
-    memories; errors propagate — these are single all-or-nothing config
-    writes).
+    the ``provider/api-id`` status-line extension is installed, and the
+    SearXNG endpoint plus hindsight auto-retain are written (only explicit
+    ``retain`` tool calls write memories; errors propagate — these are single
+    all-or-nothing config writes).
 
     Args:
         reg: Registry to sync from; only active subscriptions are used.
@@ -202,8 +204,9 @@ def sync(
         A :class:`SyncReport` listing written omp ids and skip reasons.
 
     Raises:
-        omp.OmpError: If applying a model role, the status line, the
-            status-line extension, or the hindsight settings fails.
+        omp.OmpError: If applying a model role, the SearXNG endpoint, the
+            status line, the status-line extension, or the hindsight settings
+            fails.
     """
     target = Path(agent_dir) if agent_dir is not None else omp.default_agent_dir()
     written: list[str] = []
@@ -214,9 +217,12 @@ def sync(
             skipped.append((sub.provider, reason or "skipped"))
         else:
             written.append(omp_id)
+    effective_roles = {"web": omp.DEFAULT_SEARXNG_WEB_ROLE}
     if roles:
-        for role, model in roles.items():
-            omp.set_model_role(target, role, model)
+        effective_roles.update(roles)
+    for role, model in effective_roles.items():
+        omp.set_model_role(target, role, model)
+    omp.write_searxng_settings(target)
     omp.write_status_line(target)
     omp.write_status_line_extension(target)
     omp.write_hindsight_settings(target)

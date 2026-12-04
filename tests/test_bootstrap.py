@@ -397,7 +397,10 @@ def test_sync_applies_model_roles_to_config_yml(tmp_path: Path) -> None:
 
     assert report.written == ("zai",)
     config = yaml.safe_load((agent_dir / "config.yml").read_text(encoding="utf-8"))
-    assert config["modelRoles"] == roles
+    assert config["modelRoles"] == {
+        **roles,
+        "web": omp.DEFAULT_SEARXNG_WEB_ROLE,
+    }
 
 
 def test_sync_standardizes_status_line_and_installs_extension(tmp_path: Path) -> None:
@@ -411,6 +414,27 @@ def test_sync_standardizes_status_line_and_installs_extension(tmp_path: Path) ->
     assert config["statusLine"] == omp.standard_status_line()
     extension = agent_dir / "extensions" / "mar-statusline.js"
     assert extension.read_text(encoding="utf-8") == omp.status_line_extension()
+
+
+def test_sync_writes_searxng_endpoint_and_web_role(tmp_path: Path) -> None:
+    agent_dir = tmp_path / "agent"
+    reg = _registry(tmp_path, [_sub("zai", model="glm-5.3-flash")])
+
+    sync(reg, agent_dir=agent_dir)
+
+    config = yaml.safe_load((agent_dir / "config.yml").read_text(encoding="utf-8"))
+    assert config["searxng"]["endpoint"] == omp.DEFAULT_SEARXNG_ENDPOINT
+    assert config["modelRoles"]["web"] == omp.DEFAULT_SEARXNG_WEB_ROLE
+
+
+def test_sync_explicit_web_role_overrides_searxng_default(tmp_path: Path) -> None:
+    agent_dir = tmp_path / "agent"
+    reg = _registry(tmp_path, [_sub("zai", model="glm-5.3-flash")])
+
+    sync(reg, agent_dir=agent_dir, roles={"web": "web/duckduckgo"})
+
+    config = yaml.safe_load((agent_dir / "config.yml").read_text(encoding="utf-8"))
+    assert config["modelRoles"]["web"] == "web/duckduckgo"
 
 
 def test_sync_omp_error_skips_provider_and_continues(

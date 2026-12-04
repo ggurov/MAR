@@ -138,6 +138,14 @@ mirror raw transcripts into it. Other `hindsight.*` keys (e.g. `apiUrl`)
 are preserved. See `docs/transcript-search.md` for the transcript-search
 follow-up this decision defers.
 
+`mar omp-sync` also writes `searxng.endpoint = http://search.nj02.gurov.us`
+into `<agent_dir>/config.yml` (`omp.write_searxng_settings`) and pins
+`modelRoles.web = web/searxng` unless `--set-role web=...` overrides it. This
+is the endpoint omp's native `web/searxng` provider uses for `web_search`.
+`mar export` emits `omp config set searxng.endpoint ...` for every target and
+carries the source host's `modelRoles` onto fresh configs; existing target
+roles are preserved.
+
 Live rows use `credential_type = 'api_key'` and `data = '{"key":"..."}'`
 (JSON object with a `key` field). Provider ids observed live: `opencode-go`,
 `cline-pass`, `zai`.

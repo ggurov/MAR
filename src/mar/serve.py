@@ -27,7 +27,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from mar import cli, limits, providers
+from mar import cli, limits, omp, providers
 from mar.registry import PRIMARY_ACCOUNT, Registry
 
 REPO_URL = "https://github.com/ggurov/MAR"
@@ -791,6 +791,7 @@ def render_index_html(host: str, registry: Path) -> str:
         GitHub repo link.
     """
     memory_url = os.environ.get("MAR_MEMORY_URL") or cli.DEFAULT_GLOBAL_MEMORY_URL
+    searxng_url = html_mod.escape(omp.DEFAULT_SEARXNG_ENDPOINT)
     routing = tokenpool_base_url(host)
     dashboard_link = (
         f'<a href="{HINDSIGHT_DASHBOARD_URL}" target="_blank"'
@@ -941,6 +942,14 @@ def render_index_html(host: str, registry: Path) -> str:
        <code>{memory_url}</code>. Unchecked: it sets <code>memory.backend = off</code>, so the
        box is unconfigured from using memory.</p>
     <p class="note">{dashboard_link}</p>
+  </div>
+
+  <div class="card">
+    <h2>Web search</h2>
+    <p class="note">Payloads pin <code>searxng.endpoint = {searxng_url}</code>.
+       <code>mar omp-sync</code> also pins <code>modelRoles.web = web/searxng</code>;
+       export carries this host's <code>modelRoles</code> onto fresh configs.</p>
+    <p class="note"><a href="{searxng_url}" target="_blank" rel="noopener">Open SearXNG</a></p>
   </div>
 
   <div class="card">
