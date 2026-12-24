@@ -394,6 +394,17 @@ def test_select_unknown_account_is_error(tmp_path):
     assert reg.get("zai").selected_account == ""
 
 
+def test_select_original_on_oauth_is_noop(tmp_path):
+    """Pinning 'original' is valid for every subscription, including OAuth."""
+    reg = Registry(tmp_path / "registry.json")
+    reg.add(sub(auth_method="oauth", key="oauth-token-123456"))
+    reg.select_account("zai", PRIMARY_ACCOUNT)
+    assert reg.get("zai").selected_account == ""
+    with pytest.raises(RegistryError, match="api_key"):
+        reg.select_account("zai", "joesacct1")
+    assert reg.get("zai").selected_account == ""
+
+
 def test_remove_account_resets_selection(tmp_path):
     """Removing the selected account falls back to the primary key."""
     reg = Registry(tmp_path / "registry.json")

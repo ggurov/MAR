@@ -101,15 +101,16 @@ CATALOG: tuple[Provider, ...] = (
         omp_provider_id="cursor",
         omp_env_var="CURSOR_ACCESS_TOKEN",
         export_env_var="CURSOR_ACCESS_TOKEN",
-        export_oauth_env_var="",
+        export_oauth_env_var="CURSOR_ACCESS_TOKEN",
         default_model=None,
         limits_kind="manual",
         verified=True,
         notes=(
             "omp id + env fallback confirmed in omp's provider roster "
             "(2026-10-10). Cursor is OAuth-first in omp; MAR writes the "
-            "crsr_ token to agent .env. One subscription line covering "
-            "Cursor's Grok models; split only if the user says so."),
+            "access token or crsr_ token to agent .env and exports OAuth "
+            "access tokens via the same env var. One subscription line "
+            "covering Cursor's Grok models; split only if the user says so."),
     ),
     Provider(
         id="codex",

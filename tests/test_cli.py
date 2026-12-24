@@ -454,6 +454,37 @@ class TestExport:
         assert "unknown provider" in err
         assert "skipped" in err
 
+
+    def test_export_cursor_oauth_token(self, reg_path, capsys):
+        run(
+            reg_path,
+            "add",
+            "cursor-grok",
+            "--method",
+            "oauth",
+            "--key",
+            "cursor-oauth-token-1234567890",
+        )
+        capsys.readouterr()
+        assert run(reg_path, "export", "--shell", "bash") == 0
+        captured = capsys.readouterr()
+        assert "CURSOR_ACCESS_TOKEN=cursor-oauth-token-1234567890" in captured.out
+        assert "includes OAuth tokens" in captured.err
+
+    def test_export_accepts_original_account_pin_for_oauth(self, reg_path, capsys):
+        run(
+            reg_path,
+            "add",
+            "cursor-grok",
+            "--method",
+            "oauth",
+            "--key",
+            "cursor-oauth-token-1234567890",
+        )
+        capsys.readouterr()
+        assert run(reg_path, "export", "--account", "cursor-grok=original") == 0
+        assert "CURSOR_ACCESS_TOKEN=cursor-oauth-token-1234567890" in capsys.readouterr().out
+
     def test_export_antigravity_envless_note(self, reg_path, capsys):
         run(reg_path, "add", "zai", "--key", "zai-key-1234567890")
         run(reg_path, "add", "antigravity", "--key", "ag-key-123456789012")
@@ -1027,9 +1058,9 @@ class TestExportOauth:
         data = json.loads(reg_path.read_text(encoding="utf-8"))
         data["subscriptions"].append(
             {
-                "provider": "cursor-grok",
+                "provider": "antigravity",
                 "auth_method": "oauth",
-                "key": "cursor-access-token-123456",
+                "key": "antigravity-access-token-123456",
                 "models": [],
                 "default_model": None,
                 "added_at": "2026-10-10T00:00:00+00:00",
@@ -1042,8 +1073,8 @@ class TestExportOauth:
         assert run(reg_path, "export") == 0
         captured = capsys.readouterr()
         assert "no oauth env route" in captured.err
-        assert "/login cursor" in captured.err
-        assert "cursor-access-token-123456" not in captured.out  # unexportable key never prints
+        assert "/login google-antigravity" in captured.err
+        assert "antigravity-access-token-123456" not in captured.out  # unexportable key never prints
 
 
 class TestTopLevel:

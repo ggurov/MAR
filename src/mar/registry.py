@@ -526,12 +526,22 @@ class Registry:
                 the subscription's own primary key.
 
         Raises:
-            RegistryError: On an unknown/non-api_key provider or a label
-                that names no stored account.
+            RegistryError: On an unknown provider, an alternate label for a
+                non-api_key subscription, or a label that names no stored
+                account.
         """
-        index = self._api_key_index(provider)
-        existing = self._subs[index]
+        for index, existing in enumerate(self._subs):
+            if existing.provider == provider:
+                break
+        else:
+            raise RegistryError(f"no subscription for provider {provider!r}")
         target = "" if name in ("", PRIMARY_ACCOUNT) else name
+        if target and existing.auth_method != "api_key":
+            raise RegistryError(
+                f"provider {provider!r} uses auth_method "
+                f"{existing.auth_method!r}; alternate accounts apply to "
+                "api_key subscriptions only"
+            )
         if target and target not in {a.name for a in existing.accounts}:
             known = sorted(a.name for a in existing.accounts)
             raise RegistryError(
