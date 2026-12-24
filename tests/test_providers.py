@@ -69,7 +69,7 @@ ENV_VARS = {
 }
 
 OAUTH_ENV_VARS = {
-    "cursor-grok": "",
+    "cursor-grok": "CURSOR_ACCESS_TOKEN",
     "codex": "OPENAI_CODEX_OAUTH_TOKEN",
     "claude": "ANTHROPIC_OAUTH_TOKEN",
     "cline": "",

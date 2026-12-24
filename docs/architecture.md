@@ -312,12 +312,13 @@ with `credential_type = 'oauth'` and JSON payload
   stored twice; key-deduping consumers (tokenpool routing) collapse the
   duplicate and every account row reports the same billing usage.
 - `mar export` emits OAuth subs as `export_oauth_env_var` lines:
-  `ANTHROPIC_OAUTH_TOKEN`, `OPENAI_CODEX_OAUTH_TOKEN` (documented omp env
-  routes). omp on the target machine reads them from `.env` but CANNOT
-  refresh them — env credentials have no refresh flow. Access-token
-  lifetimes observed: anthropic ≈ 8h, openai-codex ≈ 10d. The source
-  machine's omp refreshes its stored copy automatically; re-run
-  `mar pull && mar export` to refresh the pastable.
+  `ANTHROPIC_OAUTH_TOKEN`, `OPENAI_CODEX_OAUTH_TOKEN`,
+  `CURSOR_ACCESS_TOKEN` (documented omp env routes). omp on the target
+  machine reads them from `.env` but CANNOT refresh them — env credentials
+  have no refresh flow. Access-token lifetimes observed: anthropic ≈ 8h,
+  openai-codex ≈ 10d, cursor ≈ 60d. The source machine's omp refreshes its
+  stored copy automatically; re-run `mar pull && mar export` to refresh the
+  pastable.
 
 ## Verification log
 
